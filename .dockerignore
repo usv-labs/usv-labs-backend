@@ -1,0 +1,14 @@
+.git
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+.env
+app/.env
+.pre-commit-config.yaml
+.dockerignore
+Dockerfile
+docker-compose.yml
+docs
+README.md
+CLAUDE.md
