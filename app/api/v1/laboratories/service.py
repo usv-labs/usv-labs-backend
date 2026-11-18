@@ -1,16 +1,27 @@
 import uuid
+from datetime import date
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.enums import ReservationStatus
+from app.core.settings import settings
 from app.database.db import SessionDep
 from app.database.models.laboratory import Laboratory
+from app.database.models.reservation import Reservation
 from app.utils.pagination import Page, PaginationParams, paginate
 from app.utils.sql import escape_like
 
-from .schemas import LaboratoryCreate, LaboratoryResponse, LaboratoryUpdate
+from .availability import MAX_RANGE_DAYS, Booking, build_slots, day_bounds
+from .schemas import (
+    LaboratoryCreate,
+    LaboratoryResponse,
+    LaboratoryUpdate,
+    TimeSlotResponse,
+)
 
 _CODE_CONFLICT = HTTPException(
     status_code=status.HTTP_409_CONFLICT, detail="Laboratory code already exists"
@@ -49,6 +60,54 @@ class LaboratoriesService:
     async def get_laboratory(self, laboratory_id: uuid.UUID) -> LaboratoryResponse:
         laboratory = await self._get_active(laboratory_id)
         return LaboratoryResponse.model_validate(laboratory)
+
+    async def get_availability(
+        self, laboratory_id: uuid.UUID, date_from: date, date_to: date
+    ) -> list[TimeSlotResponse]:
+        if date_to < date_from:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="'to' must be on or after 'from'",
+            )
+        if (date_to - date_from).days >= MAX_RANGE_DAYS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Date range can be at most {MAX_RANGE_DAYS} days",
+            )
+
+        laboratory = await self._get_active(laboratory_id)
+        tz = ZoneInfo(settings.TIMEZONE)
+        range_start, range_end = day_bounds(date_from, date_to, tz)
+
+        rows = await self.session.execute(
+            select(
+                Reservation.id,
+                Reservation.start_at,
+                Reservation.end_at,
+                Reservation.status,
+            ).where(
+                Reservation.laboratory_id == laboratory.id,
+                Reservation.status.in_(
+                    (
+                        ReservationStatus.APPROVED,
+                        ReservationStatus.COMPLETED,
+                        ReservationStatus.PENDING,
+                    )
+                ),
+                Reservation.start_at < range_end,
+                Reservation.end_at > range_start,
+            )
+        )
+        bookings = [Booking(*row) for row in rows]
+
+        return build_slots(
+            date_from,
+            date_to,
+            laboratory.open_time,
+            laboratory.close_time,
+            tz,
+            bookings,
+        )
 
     async def create_laboratory(self, payload: LaboratoryCreate) -> LaboratoryResponse:
         laboratory = Laboratory(**payload.model_dump())
