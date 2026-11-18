@@ -29,6 +29,14 @@ class ReservationStatus(StrEnum):
     COMPLETED = "COMPLETED"
 
 
+class SlotState(StrEnum):
+    """State of one 30-minute slot in a laboratory's availability calendar."""
+
+    FREE = "FREE"
+    OCCUPIED = "OCCUPIED"  # an approved (or already held) reservation
+    PENDING = "PENDING"  # only unreviewed student requests; can still be requested
+
+
 class NotificationType(StrEnum):
     REQUEST_APPROVED = "REQUEST_APPROVED"
     REQUEST_REJECTED = "REQUEST_REJECTED"
