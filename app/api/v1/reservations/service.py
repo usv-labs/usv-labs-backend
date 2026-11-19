@@ -3,7 +3,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.enums import ReservationStatus, UserRole
 from app.core.settings import settings
@@ -17,6 +17,7 @@ from .schemas import ReservationCreate, ReservationResponse
 # EXCLUDE constraint on APPROVED rows: two of them can't overlap in the same lab
 OVERLAP_CONSTRAINT = "reservations_no_overlap"
 EXCLUSION_VIOLATION = "23P01"  # Postgres SQLSTATE for exclusion_violation
+DEADLOCK_DETECTED = "40P01"
 
 
 def _unprocessable(detail: str) -> HTTPException:
@@ -37,6 +38,19 @@ def is_overlap_violation(exc: IntegrityError) -> bool:
     return sqlstate == EXCLUSION_VIOLATION and constraint in (None, OVERLAP_CONSTRAINT)
 
 
+def is_booking_conflict(exc: DBAPIError) -> bool:
+    """The insert lost against another booking of the same slot.
+
+    Two transactions inserting conflicting rows at the same moment wait on each
+    other through the EXCLUDE constraint, and Postgres may abort one of them as
+    a deadlock (40P01) instead of an exclusion violation. The transaction holds
+    a single INSERT, so a deadlock there can only come from a concurrent booking.
+    """
+    if isinstance(exc, IntegrityError):
+        return is_overlap_violation(exc)
+    return getattr(exc.orig, "sqlstate", None) == DEADLOCK_DETECTED
+
+
 class ReservationsService:
     def __init__(self, session: SessionDep):
         self.session = session
@@ -54,11 +68,11 @@ class ReservationsService:
         self.session.add(reservation)
         try:
             await self.session.commit()
-        except IntegrityError as exc:
+        except DBAPIError as exc:
             await self.session.rollback()
             # the database is the only place that sees concurrent bookings,
             # so the overlap is detected here, not with a SELECT beforehand
-            if is_overlap_violation(exc):
+            if is_booking_conflict(exc):
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="RESERVATION_OVERLAP",
