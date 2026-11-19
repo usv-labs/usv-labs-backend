@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.core.enums import SlotState
+
 
 def _half_hour(value: time) -> time:
     if value.minute not in (0, 30) or value.second or value.microsecond:
@@ -34,6 +36,14 @@ class LaboratoryResponse(BaseModel):
     close_time: time
     is_active: bool
     created_at: datetime
+
+
+class TimeSlotResponse(BaseModel):
+    start_at: datetime
+    end_at: datetime
+    state: SlotState
+    # the approved reservation holding an OCCUPIED slot; None otherwise
+    reservation_id: UUID | None = None
 
 
 class LaboratoryCreate(BaseModel):

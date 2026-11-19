@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -7,7 +8,12 @@ from app.api.v1.auth.dependencies import CurrentUser, CurrentUserDep
 from app.core.enums import UserRole
 from app.utils.pagination import Page, PaginationDep
 
-from .schemas import LaboratoryCreate, LaboratoryResponse, LaboratoryUpdate
+from .schemas import (
+    LaboratoryCreate,
+    LaboratoryResponse,
+    LaboratoryUpdate,
+    TimeSlotResponse,
+)
 from .service import LaboratoriesServiceDep
 
 laboratories_router = APIRouter(prefix="/laboratories", tags=["Laboratories"])
@@ -49,6 +55,24 @@ async def get_laboratory(
     service: LaboratoriesServiceDep,
 ):
     return await service.get_laboratory(laboratory_id)
+
+
+@laboratories_router.get(
+    "/{laboratory_id}/availability",
+    status_code=status.HTTP_200_OK,
+    response_model=list[TimeSlotResponse],
+    summary="30-minute slots of a laboratory between two dates",
+)
+async def get_laboratory_availability(
+    laboratory_id: uuid.UUID,
+    date_from: Annotated[date, Query(alias="from", description="First day")],
+    date_to: Annotated[
+        date, Query(alias="to", description="Last day, inclusive (max 31 days)")
+    ],
+    _current_user: CurrentUserDep,
+    service: LaboratoriesServiceDep,
+):
+    return await service.get_availability(laboratory_id, date_from, date_to)
 
 
 @laboratories_router.post(

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 30
 
+    # Lab opening hours are local wall-clock times in this zone
+    TIMEZONE: str = "Europe/Bucharest"
+
     LOG_LEVEL: LogLevel = LogLevel.INFO
     ENVIRONMENT: Environment = Environment.DEVELOPMENT
 
