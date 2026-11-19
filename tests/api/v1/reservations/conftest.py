@@ -5,7 +5,7 @@ which only the database can check. They run against TEST_DATABASE_URL (a
 throwaway database: every table is dropped and recreated) and are skipped when
 it is not set, so `pytest` never touches the dev database from `.env`.
 
-    export TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/test
+    export TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/usv_labs_test
     uv run pytest
 """
 
