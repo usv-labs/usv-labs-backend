@@ -1,8 +1,10 @@
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.enums import ReservationStatus, UserRole
@@ -11,8 +13,15 @@ from app.database.db import SessionDep
 from app.database.models.laboratory import Laboratory
 from app.database.models.reservation import Reservation
 from app.database.models.user import User
+from app.utils.pagination import Page, PaginationParams, paginate
 
-from .schemas import ReservationCreate, ReservationResponse
+from .schemas import (
+    ReservationCreate,
+    ReservationLaboratory,
+    ReservationRequester,
+    ReservationResponse,
+    ReservationReviewItem,
+)
 
 # EXCLUDE constraint on APPROVED rows: two of them can't overlap in the same lab
 OVERLAP_CONSTRAINT = "reservations_no_overlap"
@@ -24,6 +33,10 @@ def _unprocessable(detail: str) -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail
     )
+
+
+def _conflict(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
 
 
 def is_overlap_violation(exc: IntegrityError) -> bool:
@@ -39,12 +52,13 @@ def is_overlap_violation(exc: IntegrityError) -> bool:
 
 
 def is_booking_conflict(exc: DBAPIError) -> bool:
-    """The insert lost against another booking of the same slot.
+    """The write lost against another approved reservation of the same slot.
 
-    Two transactions inserting conflicting rows at the same moment wait on each
-    other through the EXCLUDE constraint, and Postgres may abort one of them as
-    a deadlock (40P01) instead of an exclusion violation. The transaction holds
-    a single INSERT, so a deadlock there can only come from a concurrent booking.
+    Two transactions writing conflicting APPROVED rows at the same moment wait on
+    each other through the EXCLUDE constraint, and Postgres may abort one of them
+    as a deadlock (40P01) instead of an exclusion violation. Each transaction
+    here writes a single reservation, so a deadlock can only come from a
+    concurrent booking or approval of an overlapping slot.
     """
     if isinstance(exc, IntegrityError):
         return is_overlap_violation(exc)
@@ -66,6 +80,85 @@ class ReservationsService:
             **payload.model_dump(), user_id=user.id, status=reservation_status
         )
         self.session.add(reservation)
+        return await self._save(reservation)
+
+    async def list_to_review(
+        self,
+        user: User,
+        params: PaginationParams,
+        reservation_status: ReservationStatus,
+    ) -> Page[ReservationReviewItem]:
+        """Upcoming requests every professor can review, soonest first."""
+        self._require_professor(user)
+        statement = (
+            select(Reservation)
+            .where(
+                Reservation.status == reservation_status,
+                Reservation.start_at > datetime.now(UTC),
+            )
+            .order_by(Reservation.start_at, Reservation.created_at)
+        )
+        reservations, total = await paginate(self.session, statement, params)
+
+        users = await self._by_id(User, {r.user_id for r in reservations})
+        labs = await self._by_id(Laboratory, {r.laboratory_id for r in reservations})
+        items = [
+            ReservationReviewItem(
+                **ReservationResponse.model_validate(r).model_dump(),
+                user=ReservationRequester.model_validate(users[r.user_id]),
+                laboratory=ReservationLaboratory.model_validate(labs[r.laboratory_id]),
+            )
+            for r in reservations
+        ]
+        return Page.create(items, total, params)
+
+    async def approve(
+        self, user: User, reservation_id: uuid.UUID
+    ) -> ReservationResponse:
+        self._require_professor(user)
+        reservation = await self._get_pending_for_review(reservation_id)
+        if reservation.start_at <= datetime.now(UTC):
+            raise _conflict("RESERVATION_ALREADY_STARTED")
+
+        reservation.status = ReservationStatus.APPROVED
+        self._mark_reviewed(reservation, user)
+        # the slot may have been booked since the request was sent: the
+        # no-overlap constraint checks it again when the row becomes APPROVED
+        return await self._save(reservation)
+
+    async def reject(
+        self, user: User, reservation_id: uuid.UUID, reason: str | None
+    ) -> ReservationResponse:
+        self._require_professor(user)
+        reservation = await self._get_pending_for_review(reservation_id)
+
+        reservation.status = ReservationStatus.REJECTED
+        # the reason is optional for the professor; the column must not be NULL
+        reservation.rejection_reason = (reason or "").strip()
+        self._mark_reviewed(reservation, user)
+        return await self._save(reservation)
+
+    async def _get_pending_for_review(self, reservation_id: uuid.UUID) -> Reservation:
+        # row lock: two professors reviewing the same request are serialized,
+        # and the second one sees it is no longer PENDING
+        reservation = await self.session.get(
+            Reservation, reservation_id, with_for_update=True
+        )
+        if reservation is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found"
+            )
+        if reservation.status != ReservationStatus.PENDING:
+            await self.session.rollback()  # release the lock
+            raise _conflict("RESERVATION_NOT_PENDING")
+        return reservation
+
+    @staticmethod
+    def _mark_reviewed(reservation: Reservation, user: User) -> None:
+        reservation.reviewed_by = user.id
+        reservation.reviewed_at = datetime.now(UTC)
+
+    async def _save(self, reservation: Reservation) -> ReservationResponse:
         try:
             await self.session.commit()
         except DBAPIError as exc:
@@ -73,14 +166,27 @@ class ReservationsService:
             # the database is the only place that sees concurrent bookings,
             # so the overlap is detected here, not with a SELECT beforehand
             if is_booking_conflict(exc):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="RESERVATION_OVERLAP",
-                ) from exc
+                raise _conflict("RESERVATION_OVERLAP") from exc
             raise
 
         await self.session.refresh(reservation)
         return ReservationResponse.model_validate(reservation)
+
+    async def _by_id[ModelT: (User, Laboratory)](
+        self, model: type[ModelT], ids: set[uuid.UUID]
+    ) -> dict[uuid.UUID, ModelT]:
+        if not ids:
+            return {}
+        rows = await self.session.scalars(select(model).where(model.id.in_(ids)))
+        return {row.id: row for row in rows}
+
+    @staticmethod
+    def _require_professor(user: User) -> None:
+        if user.role != UserRole.PROFESSOR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only professors can review reservation requests",
+            )
 
     @staticmethod
     def _status_for(user: User) -> ReservationStatus:

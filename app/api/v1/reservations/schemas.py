@@ -1,4 +1,5 @@
 from datetime import datetime
+from enum import StrEnum
 from typing import Annotated, Self
 from uuid import UUID
 
@@ -53,4 +54,38 @@ class ReservationResponse(BaseModel):
     participants: int
     purpose: str | None
     status: ReservationStatus
+    reviewed_by: UUID | None
+    reviewed_at: datetime | None
+    rejection_reason: str | None
     created_at: datetime
+
+
+class ReservationScope(StrEnum):
+    TO_REVIEW = "toReview"  # requests a professor can approve or reject
+
+
+class ReservationRequester(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    display_name: str | None
+    email: str
+
+
+class ReservationLaboratory(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    code: str
+    name: str
+
+
+class ReservationReviewItem(ReservationResponse):
+    """A request in the professor's review list, with who sent it and for which lab."""
+
+    user: ReservationRequester
+    laboratory: ReservationLaboratory
+
+
+class RejectRequest(BaseModel):
+    reason: Annotated[str | None, Field(max_length=1000)] = None
