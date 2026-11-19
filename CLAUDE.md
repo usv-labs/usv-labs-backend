@@ -12,6 +12,7 @@ docker compose up -d                             # start Postgres 17 (host port 
 uv run alembic upgrade head                      # apply migrations
 uv run python -m scripts.seed --reset            # mock data; password parola-dev-123
 uv run uvicorn app.main:app --reload             # run the API (http://localhost:8000/docs)
+uv run pytest                                    # run the tests
 
 uv run alembic revision --autogenerate -m "..."  # new migration after model changes
 uv run ruff check . --fix && uv run ruff format .
