@@ -21,11 +21,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from app.core.enums import UserRole
+from app.core.enums import ReservationStatus, UserRole
 from app.core.security import auth_handler
 from app.database.db import get_session
 from app.database.models import Model
 from app.database.models.laboratory import Laboratory
+from app.database.models.reservation import Reservation
 from app.database.models.session import UserSession
 from app.database.models.user import User
 from app.main import app
@@ -81,14 +82,15 @@ async def client(session_maker: async_sessionmaker) -> AsyncIterator[AsyncClient
 
 
 @pytest.fixture
-def make_user(session_maker: async_sessionmaker):
-    """Create a user with a live device session; returns its auth headers."""
+def make_account(session_maker: async_sessionmaker):
+    """Create a user with a live device session; returns it and its auth headers."""
 
-    async def make(role: UserRole) -> dict[str, str]:
+    async def make(role: UserRole) -> tuple[User, dict[str, str]]:
         async with session_maker() as session:
             user = User(
                 username=f"{role.lower()}-{uuid.uuid4().hex[:8]}",
                 email=f"{uuid.uuid4().hex[:8]}@usv.ro",
+                display_name=f"Test {role.lower()}",
                 role=role,
             )
             session.add(user)
@@ -100,7 +102,47 @@ def make_user(session_maker: async_sessionmaker):
             session.add(device)
             await session.commit()
             token = auth_handler.create_access_token(user.id, device.id)
-        return {"Authorization": f"Bearer {token}"}
+        return user, {"Authorization": f"Bearer {token}"}
+
+    return make
+
+
+@pytest.fixture
+def make_user(make_account):
+    """Create a user with a live device session; returns its auth headers."""
+
+    async def make(role: UserRole) -> dict[str, str]:
+        _user, headers = await make_account(role)
+        return headers
+
+    return make
+
+
+@pytest.fixture
+def make_reservation(session_maker: async_sessionmaker):
+    """Insert a reservation row directly (e.g. a student's PENDING request)."""
+
+    async def make(
+        laboratory: Laboratory,
+        user: User,
+        start_at: datetime,
+        end_at: datetime,
+        status: ReservationStatus = ReservationStatus.PENDING,
+        **fields,
+    ) -> Reservation:
+        async with session_maker() as session:
+            reservation = Reservation(
+                laboratory_id=laboratory.id,
+                user_id=user.id,
+                start_at=start_at,
+                end_at=end_at,
+                participants=fields.pop("participants", 3),
+                status=status,
+                **fields,
+            )
+            session.add(reservation)
+            await session.commit()
+        return reservation
 
     return make
 
