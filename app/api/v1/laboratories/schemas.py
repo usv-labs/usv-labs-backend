@@ -38,6 +38,21 @@ class LaboratoryResponse(BaseModel):
     created_at: datetime
 
 
+class LaboratoryEquipmentResponse(BaseModel):
+    """One kind of equipment in a laboratory and how many units it has."""
+
+    id: UUID
+    name: str
+    description: str | None
+    quantity: int
+
+
+class LaboratoryDetailResponse(LaboratoryResponse):
+    """GET /laboratories/{id}: the laboratory plus its equipment (informative)."""
+
+    equipment: list[LaboratoryEquipmentResponse]
+
+
 class TimeSlotResponse(BaseModel):
     start_at: datetime
     end_at: datetime
