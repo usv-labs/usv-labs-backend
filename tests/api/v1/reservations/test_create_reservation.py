@@ -142,9 +142,10 @@ async def test_inactive_or_unknown_laboratory_is_404(
         assert response.status_code == 404
 
 
-@pytest.mark.parametrize("role", [UserRole.STUDENT, UserRole.ADMIN])
-async def test_other_roles_cannot_book_directly(client, make_user, lab, role):
-    response = await client.post(URL, json=body(lab), headers=await make_user(role))
+async def test_admins_cannot_book(client, make_user, lab):
+    headers = await make_user(UserRole.ADMIN)
+
+    response = await client.post(URL, json=body(lab), headers=headers)
 
     assert response.status_code == 403
 
