@@ -1,9 +1,10 @@
-"""Database fixtures for the reservations API tests.
+"""Database fixtures shared by the API tests.
 
-These tests need a real Postgres: the no-overlap rule is an EXCLUDE constraint,
-which only the database can check. They run against TEST_DATABASE_URL (a
-throwaway database: every table is dropped and recreated) and are skipped when
-it is not set, so `pytest` never touches the dev database from `.env`.
+The API tests need a real Postgres (e.g. the no-overlap rule is an EXCLUDE
+constraint, which only the database can check). They run against
+TEST_DATABASE_URL (a throwaway database: every table is dropped and recreated)
+and are skipped when it is not set, so `pytest` never touches the dev database
+from `.env`.
 
     export TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/usv_labs_test
     uv run pytest
@@ -22,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.pool import NullPool
 
 from app.core.enums import ReservationStatus, UserRole
+from app.core.rate_limit import limiter
 from app.core.security import auth_handler
 from app.database.db import get_session
 from app.database.models import Model
@@ -75,6 +77,7 @@ async def client(session_maker: async_sessionmaker) -> AsyncIterator[AsyncClient
             yield session
 
     app.dependency_overrides[get_session] = test_session
+    limiter.reset()  # /auth/login allows 20 requests per minute per IP
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client
@@ -83,15 +86,23 @@ async def client(session_maker: async_sessionmaker) -> AsyncIterator[AsyncClient
 
 @pytest.fixture
 def make_account(session_maker: async_sessionmaker):
-    """Create a user with a live device session; returns it and its auth headers."""
+    """Create a user with a live device session; returns it and its auth headers.
 
-    async def make(role: UserRole) -> tuple[User, dict[str, str]]:
+    Pass `password` for an account that can also log in via POST /auth/login.
+    """
+
+    async def make(
+        role: UserRole, password: str | None = None
+    ) -> tuple[User, dict[str, str]]:
         async with session_maker() as session:
             user = User(
                 username=f"{role.lower()}-{uuid.uuid4().hex[:8]}",
                 email=f"{uuid.uuid4().hex[:8]}@usv.ro",
                 display_name=f"Test {role.lower()}",
                 role=role,
+                hashed_password=(
+                    auth_handler.hash_password(password) if password else None
+                ),
             )
             session.add(user)
             await session.flush()

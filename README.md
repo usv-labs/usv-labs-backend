@@ -158,6 +158,26 @@ uv run alembic downgrade -1
 New models must be imported in `app/database/models/__init__.py` or Alembic's
 autogenerate won't see them.
 
+## Tests
+
+The API tests run against a real, throwaway Postgres database: every table is
+dropped and recreated, so never point it at the dev database. They are
+skipped when `TEST_DATABASE_URL` is not set.
+
+```bash
+# once: create the test database in the compose Postgres
+docker compose exec db psql -U postgres -c "CREATE DATABASE usv_labs_test"
+
+export TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/usv_labs_test
+uv run pytest                                   # everything
+uv run pytest tests/api/v1/auth                 # one folder
+uv run pytest -k login                          # tests matching a name
+```
+
+Shared fixtures (HTTP `client`, `make_user` / `make_account`,
+`make_laboratory`, `make_reservation`) live in `tests/conftest.py`; tests go in
+`tests/api/v1/<feature>/`, mirroring `app/api/v1/`.
+
 ## Linting & formatting
 
 [ruff](https://docs.astral.sh/ruff/) handles both linting and formatting,
