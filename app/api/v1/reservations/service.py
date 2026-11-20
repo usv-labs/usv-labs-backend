@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -11,6 +11,7 @@ from app.core.enums import ReservationStatus, UserRole
 from app.core.settings import settings
 from app.database.db import SessionDep
 from app.database.models.laboratory import Laboratory
+from app.database.models.notification import Penalty
 from app.database.models.reservation import Reservation
 from app.database.models.user import User
 from app.utils.pagination import Page, PaginationParams, paginate
@@ -27,6 +28,8 @@ from .schemas import (
 OVERLAP_CONSTRAINT = "reservations_no_overlap"
 EXCLUSION_VIOLATION = "23P01"  # Postgres SQLSTATE for exclusion_violation
 DEADLOCK_DETECTED = "40P01"
+# a student request needs at least this many people (the lab is shared)
+MIN_STUDENT_PARTICIPANTS = 2
 
 
 def _unprocessable(detail: str) -> HTTPException:
@@ -75,6 +78,8 @@ class ReservationsService:
         reservation_status = self._status_for(user)
         laboratory = await self._get_active_laboratory(payload)
         self._check_rules(laboratory, payload)
+        if reservation_status == ReservationStatus.PENDING:
+            await self._check_student_request(user, payload)
 
         reservation = Reservation(
             **payload.model_dump(), user_id=user.id, status=reservation_status
@@ -193,14 +198,54 @@ class ReservationsService:
         if user.role == UserRole.PROFESSOR:
             return ReservationStatus.APPROVED  # direct booking, no review
         if user.role == UserRole.STUDENT:
-            # TODO(KAN-57): students create a PENDING request (>= 2 participants)
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Student reservation requests are not available yet",
-            )
+            return ReservationStatus.PENDING  # a request, reviewed by a professor
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only professors can book a laboratory directly",
+            detail="Only professors and students can book a laboratory",
+        )
+
+    async def _check_student_request(
+        self, user: User, payload: ReservationCreate
+    ) -> None:
+        if payload.participants < MIN_STUDENT_PARTICIPANTS:
+            raise _unprocessable(
+                f"a student request needs at least {MIN_STUDENT_PARTICIPANTS} "
+                "participants"
+            )
+
+        # a late cancellation blocks new requests while the penalty lasts
+        today = datetime.now(ZoneInfo(settings.TIMEZONE)).date()
+        if await self._active_penalty_until(user, today) is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="ACTIVE_PENALTY"
+            )
+
+        # a PENDING row doesn't take the slot (the no-overlap constraint covers
+        # APPROVED rows only), so check here that it is still free; approving
+        # the request checks it again in the database
+        taken = await self.session.scalar(
+            select(Reservation.id)
+            .where(
+                Reservation.laboratory_id == payload.laboratory_id,
+                Reservation.status == ReservationStatus.APPROVED,
+                Reservation.start_at < payload.end_at,
+                Reservation.end_at > payload.start_at,
+            )
+            .limit(1)
+        )
+        if taken is not None:
+            raise _conflict("RESERVATION_OVERLAP")
+
+    async def _active_penalty_until(self, user: User, today: date) -> date | None:
+        return await self.session.scalar(
+            select(Penalty.valid_until)
+            .where(
+                Penalty.user_id == user.id,
+                Penalty.valid_from <= today,
+                Penalty.valid_until >= today,
+            )
+            .order_by(Penalty.valid_until.desc())
+            .limit(1)
         )
 
     async def _get_active_laboratory(self, payload: ReservationCreate) -> Laboratory:
