@@ -58,10 +58,16 @@ async def list_reservations(
     status_code=status.HTTP_201_CREATED,
     response_model=ReservationResponse,
     responses={
-        403: {"description": "Not allowed for this role"},
+        403: {
+            "description": "Not allowed for this role, or `ACTIVE_PENALTY`: the "
+            "student cancelled late and can't send requests for now"
+        },
         404: {"description": "Laboratory not found or inactive"},
         409: {"description": "`RESERVATION_OVERLAP`: the slot is already booked"},
-        422: {"description": "Misaligned, out-of-hours or invalid interval"},
+        422: {
+            "description": "Misaligned, out-of-hours or invalid interval; "
+            "a student request with fewer than 2 participants"
+        },
     },
 )
 async def create_reservation(
@@ -69,7 +75,12 @@ async def create_reservation(
     current_user: CurrentUserDep,
     service: ReservationsServiceDep,
 ):
-    """A professor books a laboratory directly: the reservation is APPROVED."""
+    """Book a laboratory.
+
+    - **Professor:** a direct booking, created as `APPROVED`.
+    - **Student:** a request, created as `PENDING` until a professor reviews it;
+      it doesn't take the slot, so other requests for it are still accepted.
+    """
     return await service.create_reservation(current_user.user, payload)
 
 
