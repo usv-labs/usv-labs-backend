@@ -82,7 +82,9 @@ Config comes from `.env` (copy `.env.example`); definitions live in
 
 ## Git
 
-- Commit messages follow Conventional Commits: `<type>(<scope>): <description>`,
+- Commit messages start with the Jira key from the branch name, then follow
+  Conventional Commits: `<JIRA-KEY> <type>(<scope>): <description>`, e.g.
+  `KAN-64 feat(reservations): list the current user's own reservations`;
   types `feat` / `fix` / `refactor` / `docs` / `test` / `chore`, scope = feature
   folder (`auth`, `users`, `laboratories`, `db`), description in English,
   imperative, lowercase, no trailing period. Details in README → Git workflow.
