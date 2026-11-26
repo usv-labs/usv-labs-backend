@@ -62,6 +62,14 @@ class ReservationResponse(BaseModel):
 
 class ReservationScope(StrEnum):
     TO_REVIEW = "toReview"  # requests a professor can approve or reject
+    MINE = "mine"  # the current user's own bookings and requests
+
+
+class ReservationPeriod(StrEnum):
+    """`scope=mine` tabs: what is still coming up vs. the history."""
+
+    UPCOMING = "upcoming"
+    PAST = "past"
 
 
 class ReservationRequester(BaseModel):

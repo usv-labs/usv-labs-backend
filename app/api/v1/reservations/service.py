@@ -4,7 +4,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, and_, not_, or_, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.enums import ReservationStatus, UserRole
@@ -19,10 +19,14 @@ from app.utils.pagination import Page, PaginationParams, paginate
 from .schemas import (
     ReservationCreate,
     ReservationLaboratory,
+    ReservationPeriod,
     ReservationRequester,
     ReservationResponse,
     ReservationReviewItem,
 )
+
+# "Upcoming" in the user's own list: booked, or just answered no, until it ends
+_ANSWERED = (ReservationStatus.APPROVED, ReservationStatus.REJECTED)
 
 # EXCLUDE constraint on APPROVED rows: two of them can't overlap in the same lab
 OVERLAP_CONSTRAINT = "reservations_no_overlap"
@@ -103,6 +107,49 @@ class ReservationsService:
             )
             .order_by(Reservation.start_at, Reservation.created_at)
         )
+        return await self._page_of_items(statement, params)
+
+    async def list_mine(
+        self, user: User, params: PaginationParams, period: ReservationPeriod
+    ) -> Page[ReservationReviewItem]:
+        """The user's own reservations: what's coming up (soonest first, with
+        rejected requests so the student sees the answer) or the history.
+
+        Nothing marks unanswered requests EXPIRED yet, so a PENDING request
+        whose slot has started can no longer be approved: it goes to the
+        history and is returned as EXPIRED.
+        """
+        now = datetime.now(UTC)
+        upcoming = or_(
+            and_(
+                Reservation.status == ReservationStatus.PENDING,
+                Reservation.start_at > now,
+            ),
+            and_(Reservation.status.in_(_ANSWERED), Reservation.end_at > now),
+        )
+        statement = select(Reservation).where(Reservation.user_id == user.id)
+        # created_at and id break ties, so offset pagination stays stable
+        # (e.g. a cancelled slot booked again starts at the same time)
+        if period == ReservationPeriod.UPCOMING:
+            statement = statement.where(upcoming).order_by(
+                Reservation.start_at, Reservation.created_at, Reservation.id
+            )
+        else:
+            statement = statement.where(not_(upcoming)).order_by(
+                Reservation.start_at.desc(),
+                Reservation.created_at.desc(),
+                Reservation.id.desc(),
+            )
+        page = await self._page_of_items(statement, params)
+        for item in page.items:
+            if item.status == ReservationStatus.PENDING and item.start_at <= now:
+                item.status = ReservationStatus.EXPIRED
+        return page
+
+    async def _page_of_items(
+        self, statement: Select[tuple[Reservation]], params: PaginationParams
+    ) -> Page[ReservationReviewItem]:
+        """Paginate reservations and attach who sent each one and the lab."""
         reservations, total = await paginate(self.session, statement, params)
 
         users = await self._by_id(User, {r.user_id for r in reservations})
