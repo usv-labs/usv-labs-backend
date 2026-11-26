@@ -45,6 +45,8 @@ def database_url() -> str:
         engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
         async with engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS btree_gist"))
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm"))
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS unaccent"))
             await conn.run_sync(Model.metadata.drop_all)
             await conn.run_sync(Model.metadata.create_all)
         await engine.dispose()

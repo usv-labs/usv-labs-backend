@@ -43,6 +43,11 @@ async def test_list_returns_only_active_laboratories(client, student, make_labor
         ("robot", ["D101"]),
         ("%", []),  # LIKE wildcards are matched literally
         ("nimic", []),
+        # typo / diacritics tolerant (pg_trgm word_similarity + unaccent)
+        ("robtica", ["D101"]),
+        ("retele", ["C201"]),
+        ("baze de dte", ["C202"]),
+        ("rb", []),  # under 3 characters: ILIKE only, no fuzzy match
     ],
 )
 async def test_list_search_matches_code_or_name(
@@ -55,6 +60,24 @@ async def test_list_search_matches_code_or_name(
     await make_laboratory(code="C209", name="Laborator Rețele vechi", is_active=False)
 
     assert await codes(client, student, search=search) == expected
+
+
+async def test_list_search_orders_by_similarity_then_code(
+    client, student, make_laboratory
+):
+    await make_laboratory(code="A100", name="Laborator Microbiologie")
+    await make_laboratory(code="B200", name="Laborator Biologie Celulară")
+    await make_laboratory(code="C300", name="Laborator Biologie Vegetală")
+
+    response = await client.get(URL, headers=student, params={"search": "biologie"})
+
+    assert response.status_code == 200
+    # exact word matches first (tied, so by code), then the partial match
+    assert [lab["code"] for lab in response.json()["items"]] == [
+        "B200",
+        "C300",
+        "A100",
+    ]
 
 
 async def test_list_is_paginated(client, student, make_laboratory):
