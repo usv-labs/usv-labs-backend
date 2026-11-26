@@ -10,6 +10,7 @@ from app.utils.pagination import Page, PaginationDep
 from .schemas import (
     RejectRequest,
     ReservationCreate,
+    ReservationPeriod,
     ReservationResponse,
     ReservationReviewItem,
     ReservationScope,
@@ -38,18 +39,31 @@ _REVIEW_ERRORS = {
 async def list_reservations(
     scope: Annotated[
         ReservationScope,
-        Query(description="`toReview`: upcoming requests from every student"),
+        Query(
+            description="`toReview`: upcoming requests from every student "
+            "(professors); `mine`: the current user's own reservations"
+        ),
     ],
     current_user: CurrentUserDep,
     service: ReservationsServiceDep,
     pagination: PaginationDep,
     reservation_status: Annotated[
-        ReservationStatus, Query(alias="status")
-    ] = ReservationStatus.PENDING,
+        ReservationStatus | None,
+        Query(alias="status", description="`toReview` only; default PENDING"),
+    ] = None,
+    period: Annotated[
+        ReservationPeriod,
+        Query(
+            description="`mine` only: `upcoming` (pending, approved or rejected "
+            "and not over yet) or `past` (everything else)"
+        ),
+    ] = ReservationPeriod.UPCOMING,
 ):
-    """Requests a professor can review (any professor sees all of them)."""
+    """Requests to review (any professor sees all of them) or your own."""
+    if scope == ReservationScope.MINE:
+        return await service.list_mine(current_user.user, pagination, period)
     return await service.list_to_review(
-        current_user.user, pagination, reservation_status
+        current_user.user, pagination, reservation_status or ReservationStatus.PENDING
     )
 
 

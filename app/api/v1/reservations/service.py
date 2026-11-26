@@ -4,7 +4,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, and_, not_, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from app.core.enums import ReservationStatus, UserRole
@@ -19,9 +19,17 @@ from app.utils.pagination import Page, PaginationParams, paginate
 from .schemas import (
     ReservationCreate,
     ReservationLaboratory,
+    ReservationPeriod,
     ReservationRequester,
     ReservationResponse,
     ReservationReviewItem,
+)
+
+# "Upcoming" in the user's own list: still waiting, booked, or just answered no
+_STILL_RELEVANT = (
+    ReservationStatus.PENDING,
+    ReservationStatus.APPROVED,
+    ReservationStatus.REJECTED,
 )
 
 # EXCLUDE constraint on APPROVED rows: two of them can't overlap in the same lab
@@ -103,6 +111,32 @@ class ReservationsService:
             )
             .order_by(Reservation.start_at, Reservation.created_at)
         )
+        return await self._page_of_items(statement, params)
+
+    async def list_mine(
+        self, user: User, params: PaginationParams, period: ReservationPeriod
+    ) -> Page[ReservationReviewItem]:
+        """The user's own reservations: what's coming up (soonest first, with
+        rejected requests so the student sees the answer) or the history."""
+        upcoming = and_(
+            Reservation.end_at > datetime.now(UTC),
+            Reservation.status.in_(_STILL_RELEVANT),
+        )
+        statement = select(Reservation).where(Reservation.user_id == user.id)
+        if period == ReservationPeriod.UPCOMING:
+            statement = statement.where(upcoming).order_by(
+                Reservation.start_at, Reservation.created_at
+            )
+        else:
+            statement = statement.where(not_(upcoming)).order_by(
+                Reservation.start_at.desc()
+            )
+        return await self._page_of_items(statement, params)
+
+    async def _page_of_items(
+        self, statement: Select[tuple[Reservation]], params: PaginationParams
+    ) -> Page[ReservationReviewItem]:
+        """Paginate reservations and attach who sent each one and the lab."""
         reservations, total = await paginate(self.session, statement, params)
 
         users = await self._by_id(User, {r.user_id for r in reservations})
