@@ -54,8 +54,9 @@ async def list_reservations(
     period: Annotated[
         ReservationPeriod,
         Query(
-            description="`mine` only: `upcoming` (pending, approved or rejected "
-            "and not over yet) or `past` (everything else)"
+            description="`mine` only: `upcoming` (pending and not started yet, or "
+            "approved / rejected and not over yet) or `past` (everything else; "
+            "an unanswered request whose slot has started comes back as EXPIRED)"
         ),
     ] = ReservationPeriod.UPCOMING,
 ):

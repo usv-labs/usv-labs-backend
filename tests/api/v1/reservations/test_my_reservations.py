@@ -83,3 +83,41 @@ async def test_every_role_can_list_its_own(client, make_account, role):
     _user, headers = await make_account(role)
 
     assert await mine(client, headers) == []
+
+
+async def test_unanswered_request_goes_to_history_as_expired(
+    client, student, lab, make_reservation
+):
+    user, headers = student
+    # the current half-hour slot (slots start on :00 / :30)
+    now = datetime.now(TZ)
+    slot = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0)
+    # nobody answered and the slot has started: it can't be approved anymore
+    started = await make_reservation(lab, user, slot, slot + timedelta(hours=1))
+    over = await make_reservation(
+        lab, user, at("10:00", LAST_WEEK), at("11:00", LAST_WEEK)
+    )
+
+    assert await mine(client, headers) == []
+    history = await mine(client, headers, "past")
+    assert {i["id"] for i in history} == {str(started.id), str(over.id)}
+    assert {i["status"] for i in history} == {"EXPIRED"}
+
+
+async def test_history_orders_same_start_newest_first(
+    client, student, lab, make_reservation
+):
+    user, headers = student
+    S = ReservationStatus
+    start, end = at("10:00", LAST_WEEK), at("11:00", LAST_WEEK)
+    first = await make_reservation(
+        lab, user, start, end, S.CANCELLED, cancelled_at=start - timedelta(days=2)
+    )
+    second = await make_reservation(
+        lab, user, start, end, S.CANCELLED, cancelled_at=start - timedelta(days=1)
+    )
+
+    history = await mine(client, headers, "past")
+
+    # same start_at: the one created later comes first, on every request
+    assert [i["id"] for i in history] == [str(second.id), str(first.id)]
