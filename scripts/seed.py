@@ -225,6 +225,15 @@ RESERVATIONS = [
     R("A310", "paul.grigore", -4, "10:00", "12:00", 2, "Determinări pH – lucrare de an", S.COMPLETED, "cristina.olaru"),
     R("D104", "diana.florea", -2, "09:00", "10:00", 2, "Consultație proiect", S.EXPIRED),
     R("C201", "stefan.apetrei", -1, "12:00", "13:00", 2, "Test motor pas cu pas", S.EXPIRED),
+    # ---- new labs: a few bookings so their calendars aren't empty
+    R("B204", "elena.munteanu", 2, "10:00", "12:00", 18, "Sisteme încorporate – lucrarea 2", S.APPROVED),
+    R("B204", "vlad.ciobanu", 3, "16:00", "18:00", 3, "Proiect – controler pentru senzori", S.PENDING),
+    R("C302", "radu.petrescu", 1, "12:00", "14:00", 24, "Învățare automată – laborator", S.APPROVED),
+    R("C302", "ioana.lungu", 2, "18:00", "20:00", 2, "Antrenare rețea neuronală – licență", S.APPROVED,
+      "radu.petrescu"),
+    R("C302", "maria.hutanu", 4, "14:00", "16:00", 3, "Proiect echipă – clasificare imagini", S.PENDING),
+    R("D210", "andrei.ionescu", 3, "10:00", "12:00", 28, "Grafică pe calculator – lucrarea 3", S.APPROVED),
+    R("D210", "andreea.bejan", 5, "15:00", "17:00", 2, "Modelare 3D – temă", S.PENDING),
 ]  # fmt: skip
 
 # (lab, professor, weekday offset from today, start, end, weeks, purpose, people)
