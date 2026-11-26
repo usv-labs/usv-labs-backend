@@ -111,8 +111,9 @@ async def test_get_lists_the_equipment_with_quantities(
     async with session_maker() as session:
         pcs = Equipment(name="Calculator", description="PC cu Linux")
         routers = Equipment(name="Router Cisco")
+        arduinos = Equipment(name="Arduino")
         projector = Equipment(name="Proiector")
-        session.add_all([pcs, routers, projector])
+        session.add_all([pcs, routers, arduinos, projector])
         await session.flush()
         session.add_all(
             [
@@ -121,6 +122,9 @@ async def test_get_lists_the_equipment_with_quantities(
                 ),
                 LaboratoryEquipment(
                     laboratory_id=laboratory.id, equipment_id=routers.id, quantity=4
+                ),
+                LaboratoryEquipment(
+                    laboratory_id=laboratory.id, equipment_id=arduinos.id, quantity=2
                 ),
                 # another lab's equipment must not show up
                 LaboratoryEquipment(
@@ -134,11 +138,13 @@ async def test_get_lists_the_equipment_with_quantities(
 
     assert response.status_code == 200
     equipment = response.json()["equipment"]
-    assert [(item["name"], item["quantity"]) for item in equipment] == [
-        ("Calculator", 24),
-        ("Router Cisco", 4),
+    # sorted by name (not by quantity), each with the equipment's id
+    assert [(item["id"], item["name"], item["quantity"]) for item in equipment] == [
+        (str(arduinos.id), "Arduino", 2),
+        (str(pcs.id), "Calculator", 24),
+        (str(routers.id), "Router Cisco", 4),
     ]
-    assert equipment[0]["description"] == "PC cu Linux"
+    assert equipment[1]["description"] == "PC cu Linux"
 
 
 async def test_get_laboratory_without_equipment(client, student, make_laboratory):

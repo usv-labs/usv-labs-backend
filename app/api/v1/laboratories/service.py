@@ -71,7 +71,8 @@ class LaboratoriesService:
             select(Equipment, LaboratoryEquipment.quantity)
             .join(LaboratoryEquipment, LaboratoryEquipment.equipment_id == Equipment.id)
             .where(LaboratoryEquipment.laboratory_id == laboratory.id)
-            .order_by(LaboratoryEquipment.quantity.desc(), Equipment.name)
+            # by name, so the list keeps its order when a quantity changes
+            .order_by(Equipment.name)
         )
         equipment = [
             LaboratoryEquipmentResponse(
