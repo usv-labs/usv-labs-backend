@@ -3,6 +3,7 @@ import uuid
 import pytest
 
 from app.core.enums import UserRole
+from app.database.models.laboratory import Equipment, LaboratoryEquipment
 
 pytestmark = pytest.mark.anyio
 
@@ -100,3 +101,64 @@ async def test_get_inactive_laboratory_is_404(client, student, make_laboratory):
     response = await client.get(f"{URL}/{laboratory.id}", headers=student)
 
     assert response.status_code == 404
+
+
+async def test_get_lists_the_equipment_with_quantities(
+    client, student, make_laboratory, session_maker
+):
+    laboratory = await make_laboratory(code="C201")
+    other = await make_laboratory(code="C202")
+    async with session_maker() as session:
+        pcs = Equipment(name="Calculator", description="PC cu Linux")
+        routers = Equipment(name="Router Cisco")
+        arduinos = Equipment(name="Arduino")
+        projector = Equipment(name="Proiector")
+        session.add_all([pcs, routers, arduinos, projector])
+        await session.flush()
+        session.add_all(
+            [
+                LaboratoryEquipment(
+                    laboratory_id=laboratory.id, equipment_id=pcs.id, quantity=24
+                ),
+                LaboratoryEquipment(
+                    laboratory_id=laboratory.id, equipment_id=routers.id, quantity=4
+                ),
+                LaboratoryEquipment(
+                    laboratory_id=laboratory.id, equipment_id=arduinos.id, quantity=2
+                ),
+                # another lab's equipment must not show up
+                LaboratoryEquipment(
+                    laboratory_id=other.id, equipment_id=projector.id, quantity=1
+                ),
+            ]
+        )
+        await session.commit()
+
+    response = await client.get(f"{URL}/{laboratory.id}", headers=student)
+
+    assert response.status_code == 200
+    equipment = response.json()["equipment"]
+    # sorted by name (not by quantity), each with the equipment's id
+    assert [(item["id"], item["name"], item["quantity"]) for item in equipment] == [
+        (str(arduinos.id), "Arduino", 2),
+        (str(pcs.id), "Calculator", 24),
+        (str(routers.id), "Router Cisco", 4),
+    ]
+    assert equipment[1]["description"] == "PC cu Linux"
+
+
+async def test_get_laboratory_without_equipment(client, student, make_laboratory):
+    laboratory = await make_laboratory()
+
+    response = await client.get(f"{URL}/{laboratory.id}", headers=student)
+
+    assert response.status_code == 200
+    assert response.json()["equipment"] == []
+
+
+async def test_list_does_not_include_equipment(client, student, make_laboratory):
+    await make_laboratory()
+
+    response = await client.get(URL, headers=student)
+
+    assert "equipment" not in response.json()["items"][0]

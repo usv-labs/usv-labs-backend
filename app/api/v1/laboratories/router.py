@@ -10,6 +10,7 @@ from app.utils.pagination import Page, PaginationDep
 
 from .schemas import (
     LaboratoryCreate,
+    LaboratoryDetailResponse,
     LaboratoryResponse,
     LaboratoryUpdate,
     TimeSlotResponse,
@@ -47,7 +48,8 @@ async def list_laboratories(
 @laboratories_router.get(
     "/{laboratory_id}",
     status_code=status.HTTP_200_OK,
-    response_model=LaboratoryResponse,
+    response_model=LaboratoryDetailResponse,
+    responses={404: {"description": "Laboratory not found or inactive"}},
 )
 async def get_laboratory(
     laboratory_id: uuid.UUID,

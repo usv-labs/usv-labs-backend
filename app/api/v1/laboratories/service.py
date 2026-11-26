@@ -10,7 +10,11 @@ from sqlalchemy.exc import IntegrityError
 from app.core.enums import ReservationStatus
 from app.core.settings import settings
 from app.database.db import SessionDep
-from app.database.models.laboratory import Laboratory
+from app.database.models.laboratory import (
+    Equipment,
+    Laboratory,
+    LaboratoryEquipment,
+)
 from app.database.models.reservation import Reservation
 from app.utils.pagination import Page, PaginationParams, paginate
 from app.utils.sql import escape_like
@@ -18,6 +22,8 @@ from app.utils.sql import escape_like
 from .availability import MAX_RANGE_DAYS, Booking, build_slots, day_bounds
 from .schemas import (
     LaboratoryCreate,
+    LaboratoryDetailResponse,
+    LaboratoryEquipmentResponse,
     LaboratoryResponse,
     LaboratoryUpdate,
     TimeSlotResponse,
@@ -57,9 +63,30 @@ class LaboratoriesService:
             params,
         )
 
-    async def get_laboratory(self, laboratory_id: uuid.UUID) -> LaboratoryResponse:
+    async def get_laboratory(
+        self, laboratory_id: uuid.UUID
+    ) -> LaboratoryDetailResponse:
         laboratory = await self._get_active(laboratory_id)
-        return LaboratoryResponse.model_validate(laboratory)
+        rows = await self.session.execute(
+            select(Equipment, LaboratoryEquipment.quantity)
+            .join(LaboratoryEquipment, LaboratoryEquipment.equipment_id == Equipment.id)
+            .where(LaboratoryEquipment.laboratory_id == laboratory.id)
+            # by name, so the list keeps its order when a quantity changes
+            .order_by(Equipment.name)
+        )
+        equipment = [
+            LaboratoryEquipmentResponse(
+                id=item.id,
+                name=item.name,
+                description=item.description,
+                quantity=quantity,
+            )
+            for item, quantity in rows
+        ]
+        return LaboratoryDetailResponse(
+            **LaboratoryResponse.model_validate(laboratory).model_dump(),
+            equipment=equipment,
+        )
 
     async def get_availability(
         self, laboratory_id: uuid.UUID, date_from: date, date_to: date
