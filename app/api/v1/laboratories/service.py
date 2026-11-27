@@ -4,7 +4,7 @@ from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import ColumnElement, func, literal, or_, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.enums import ReservationStatus
@@ -33,6 +33,23 @@ _CODE_CONFLICT = HTTPException(
     status_code=status.HTTP_409_CONFLICT, detail="Laboratory code already exists"
 )
 
+FUZZY_MIN_LENGTH = 3
+FUZZY_THRESHOLD = 0.45
+
+
+def _normalized(value: ColumnElement[str]) -> ColumnElement[str]:
+    return func.unaccent(func.lower(value))
+
+
+def _similarity(search: str) -> ColumnElement[float]:
+    """How well `search` matches a word run in the name or code (0-1), ignoring
+    case and diacritics, via pg_trgm's word_similarity."""
+    query = _normalized(literal(search.strip()))
+    return func.greatest(
+        func.word_similarity(query, _normalized(Laboratory.name)),
+        func.word_similarity(query, _normalized(Laboratory.code)),
+    )
+
 
 class LaboratoriesService:
     def __init__(self, session: SessionDep):
@@ -49,12 +66,18 @@ class LaboratoriesService:
 
         if search:
             pattern = f"%{escape_like(search)}%"
-            statement = statement.where(
-                or_(
-                    Laboratory.code.ilike(pattern, escape="\\"),
-                    Laboratory.name.ilike(pattern, escape="\\"),
-                )
+            matches = or_(
+                Laboratory.code.ilike(pattern, escape="\\"),
+                Laboratory.name.ilike(pattern, escape="\\"),
             )
+            # at 1-2 letters similarity is noise, so short searches stay ILIKE-only
+            if len(search.strip()) >= FUZZY_MIN_LENGTH:
+                score = _similarity(search)
+                matches = or_(matches, score >= FUZZY_THRESHOLD)
+                statement = statement.order_by(None).order_by(
+                    score.desc(), Laboratory.code
+                )
+            statement = statement.where(matches)
 
         laboratories, total = await paginate(self.session, statement, params)
         return Page.create(
