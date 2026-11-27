@@ -91,6 +91,22 @@ LABS = [
      "Microscoape și hotă cu flux laminar."),
     ("A310", "Laboratorul de Chimie Analitică", "Corp A", "310", 18, 8, 20,
      "Spectrofotometre și balanțe analitice."),
+    ("A118", "Laboratorul de Fizică Aplicată", "Corp A", "118", 40, 8, 18,
+     "Bancuri optice și montaje pentru experimente de mecanică și optică."),
+    ("B112", "Laboratorul de Rețele Wireless", "Corp B", "112", 24, 8, 20,
+     "Puncte de acces și analizoare pentru măsurători radio."),
+    ("B204", "Laboratorul de Sisteme Încorporate", "Corp B", "204", 20, 8, 22,
+     "Plăci de dezvoltare cu microcontrolere și depanatoare JTAG."),
+    ("C110", "Laboratorul de Automatică", "Corp C", "110", 18, 8, 20,
+     "Automate programabile și standuri pentru reglare automată."),
+    ("C302", "Laboratorul de Inteligență Artificială", "Corp C", "302", 26, 8, 22,
+     "Servere cu GPU pentru antrenarea modelelor de învățare automată."),
+    ("D210", "Laboratorul de Grafică pe Calculator", "Corp D", "210", 30, 9, 21,
+     "Stații grafice cu monitoare calibrate și tablete grafice."),
+    ("D301", "Laboratorul de Securitate Cibernetică", "Corp D", "301", 22, 8, 22,
+     "Rețea izolată cu firewall-uri pentru exerciții de atac și apărare."),
+    ("E105", "Laboratorul de Microbiologie", "Corp E", "105", 14, 9, 17,
+     "Incubatoare, autoclavă și microscoape pentru culturi microbiene."),
 ]  # fmt: skip
 
 EQUIPMENT = [
@@ -106,6 +122,20 @@ EQUIPMENT = [
     ("Hotă cu flux laminar", None),
     ("Spectrofotometru", "Spectrofotometru UV-VIS"),
     ("Balanță analitică", "Precizie 0,1 mg"),
+    ("Banc optic", "Banc optic de 1,5 m cu suporți și lentile"),
+    ("Laser He-Ne", "Laser heliu-neon de 5 mW"),
+    ("Punct de acces Wi-Fi", "Punct de acces Wi-Fi 6 administrabil"),
+    ("Analizor de spectru", "Analizor de spectru până la 6 GHz"),
+    ("Placă de dezvoltare", "Placă cu microcontroler ARM Cortex-M4"),
+    ("Depanator JTAG", "Programator și depanator JTAG/SWD"),
+    ("Automat programabil", "PLC cu module de intrări și ieșiri"),
+    ("Stand de automatizare", "Stand pentru reglarea temperaturii și a nivelului"),
+    ("Server GPU", "Server cu 4 plăci GPU pentru învățare automată"),
+    ("Monitor calibrat", "Monitor 4K calibrat pentru culoare"),
+    ("Tabletă grafică", "Tabletă grafică cu stilou sensibil la presiune"),
+    ("Firewall", "Firewall hardware pentru rețeaua izolată"),
+    ("Incubator", "Incubator cu temperatură controlată"),
+    ("Autoclavă", "Autoclavă pentru sterilizare"),
 ]
 
 LAB_EQUIPMENT = {
@@ -115,7 +145,16 @@ LAB_EQUIPMENT = {
     "D104": {"Stație grafică": 8},
     "E012": {"Microscop": 2, "Hotă cu flux laminar": 1},
     "A310": {"Spectrofotometru": 2, "Balanță analitică": 4},
-}
+    "A118": {"Banc optic": 6, "Laser He-Ne": 4, "Osciloscop": 4},
+    "B112": {"Punct de acces Wi-Fi": 6, "Analizor de spectru": 2, "Router": 4},
+    "B204": {"Placă de dezvoltare": 20, "Depanator JTAG": 10, "Osciloscop": 4,
+             "Sursă de alimentare": 10},
+    "C110": {"Automat programabil": 8, "Stand de automatizare": 4},
+    "C302": {"Server GPU": 2, "Stație grafică": 12},
+    "D210": {"Stație grafică": 15, "Monitor calibrat": 15, "Tabletă grafică": 10},
+    "D301": {"Firewall": 2, "Switch": 3, "Router": 3, "Stație grafică": 11},
+    "E105": {"Incubator": 3, "Autoclavă": 1, "Microscop": 7, "Hotă cu flux laminar": 2},
+}  # fmt: skip
 
 
 # ------------------------------------------------------------------ helpers
@@ -186,6 +225,15 @@ RESERVATIONS = [
     R("A310", "paul.grigore", -4, "10:00", "12:00", 2, "Determinări pH – lucrare de an", S.COMPLETED, "cristina.olaru"),
     R("D104", "diana.florea", -2, "09:00", "10:00", 2, "Consultație proiect", S.EXPIRED),
     R("C201", "stefan.apetrei", -1, "12:00", "13:00", 2, "Test motor pas cu pas", S.EXPIRED),
+    # ---- new labs: a few bookings so their calendars aren't empty
+    R("B204", "elena.munteanu", 2, "10:00", "12:00", 18, "Sisteme încorporate – lucrarea 2", S.APPROVED),
+    R("B204", "vlad.ciobanu", 3, "16:00", "18:00", 3, "Proiect – controler pentru senzori", S.PENDING),
+    R("C302", "radu.petrescu", 1, "12:00", "14:00", 24, "Învățare automată – laborator", S.APPROVED),
+    R("C302", "ioana.lungu", 2, "18:00", "20:00", 2, "Antrenare rețea neuronală – licență", S.APPROVED,
+      "radu.petrescu"),
+    R("C302", "maria.hutanu", 4, "14:00", "16:00", 3, "Proiect echipă – clasificare imagini", S.PENDING),
+    R("D210", "andrei.ionescu", 3, "10:00", "12:00", 28, "Grafică pe calculator – lucrarea 3", S.APPROVED),
+    R("D210", "andreea.bejan", 5, "15:00", "17:00", 2, "Modelare 3D – temă", S.PENDING),
 ]  # fmt: skip
 
 # (lab, professor, weekday offset from today, start, end, weeks, purpose, people)
