@@ -8,6 +8,8 @@ from app.core.enums import ReservationStatus
 from app.utils.pagination import Page, PaginationDep
 
 from .schemas import (
+    CancelRequest,
+    CancelResponse,
     RejectRequest,
     ReservationCreate,
     ReservationPeriod,
@@ -129,3 +131,38 @@ async def reject_reservation(
     """Reject a PENDING request, with an optional reason for the student."""
     reason = payload.reason if payload else None
     return await service.reject(current_user.user, reservation_id, reason)
+
+
+@reservations_router.post(
+    "/{reservation_id}/cancel",
+    status_code=status.HTTP_200_OK,
+    response_model=CancelResponse,
+    responses={
+        403: {"description": "Only the owner can cancel the reservation"},
+        404: {"description": "Reservation not found"},
+        409: {
+            "description": "`LATE_CANCELLATION` (detail is an object with `code`, "
+            "`message` and `penalty_until`): an approved booking starts in less "
+            "than 24 h, send `accept_penalty: true` to cancel it anyway; "
+            "`RESERVATION_ALREADY_STARTED`; `RESERVATION_NOT_CANCELLABLE`: "
+            "already cancelled, rejected, expired or completed"
+        },
+    },
+)
+async def cancel_reservation(
+    reservation_id: uuid.UUID,
+    current_user: CurrentUserDep,
+    service: ReservationsServiceDep,
+    payload: Annotated[CancelRequest | None, Body()] = None,
+):
+    """Cancel your own reservation or request.
+
+    - A **PENDING** request is cancelled at once.
+    - An **APPROVED** booking at least 24 h ahead is cancelled with no penalty.
+    - Less than 24 h ahead: `409 LATE_CANCELLATION` first; with
+      `accept_penalty: true` it is cancelled and new bookings are blocked
+      for a week (`penalty` in the response).
+    - Only this occurrence of a recurring series is cancelled.
+    """
+    accept_penalty = payload.accept_penalty if payload else False
+    return await service.cancel(current_user.user, reservation_id, accept_penalty)
