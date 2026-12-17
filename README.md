@@ -80,7 +80,7 @@ notifications, notification preferences and waitlist entries. Without
 `--reset` it refuses to run on a non-empty database.
 
 Every seeded account logs in (`POST /api/v1/auth/login`, username or e-mail)
-with the dev-only password `parola-dev-123`, e.g. `andrei.ionescu` (professor),
+with the dev-only password `Test123!`, e.g. `andrei.ionescu` (professor),
 `mihai.rusu` (student), `admin.laboratoare` (admin).
 
 ## Environment variables

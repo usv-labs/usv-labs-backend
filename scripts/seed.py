@@ -37,7 +37,7 @@ from app.database.models import (
     WaitlistEntry,
 )
 
-DEV_PASSWORD = "parola-dev-123"  # local development only
+DEV_PASSWORD = "Test123!"  # local development only
 TZ = ZoneInfo("Europe/Bucharest")
 TODAY = datetime.now(TZ).date()
 NOW = datetime.now(UTC)

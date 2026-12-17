@@ -10,7 +10,7 @@ slowapi rate limiting). Domain schema mirrors the ERD in ../../lab5/.
 uv sync                                          # install deps
 docker compose up -d                             # start Postgres 17 (host port 5433)
 uv run alembic upgrade head                      # apply migrations
-uv run python -m scripts.seed --reset            # mock data; password parola-dev-123
+uv run python -m scripts.seed --reset            # mock data; password Test123!
 uv run uvicorn app.main:app --reload             # run the API (http://localhost:8000/docs)
 uv run pytest                                    # run the tests
 
