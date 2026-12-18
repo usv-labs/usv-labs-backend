@@ -7,6 +7,11 @@ from fastapi import Depends, HTTPException, status
 from sqlalchemy import Select, and_, not_, or_, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
+from app.api.v1.notifications.notifier import (
+    notify_request_approved,
+    notify_request_rejected,
+    notify_reservation_cancelled,
+)
 from app.core.enums import ReservationStatus, UserRole
 from app.core.settings import settings
 from app.database.db import SessionDep
@@ -183,6 +188,8 @@ class ReservationsService:
 
         reservation.status = ReservationStatus.APPROVED
         self._mark_reviewed(reservation, user)
+        # committed with the approval: gone if the overlap check rolls it back
+        await notify_request_approved(self.session, reservation)
         # the slot may have been booked since the request was sent: the
         # no-overlap constraint checks it again when the row becomes APPROVED
         return await self._save(reservation)
@@ -197,6 +204,7 @@ class ReservationsService:
         # the reason is optional for the professor; the column must not be NULL
         reservation.rejection_reason = (reason or "").strip()
         self._mark_reviewed(reservation, user)
+        await notify_request_rejected(self.session, reservation)
         return await self._save(reservation)
 
     async def cancel(
@@ -255,6 +263,8 @@ class ReservationsService:
 
         reservation.status = ReservationStatus.CANCELLED
         reservation.cancelled_at = now
+        # the professor who approved it learns that the slot is free again
+        await notify_reservation_cancelled(self.session, reservation)
         await self.session.commit()
         await self.session.refresh(reservation)
         if penalty is not None:
