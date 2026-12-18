@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 from zoneinfo import ZoneInfo
 
@@ -17,6 +17,8 @@ from app.database.models.user import User
 from app.utils.pagination import Page, PaginationParams, paginate
 
 from .schemas import (
+    CancelResponse,
+    PenaltyResponse,
     ReservationCreate,
     ReservationLaboratory,
     ReservationPeriod,
@@ -34,6 +36,13 @@ EXCLUSION_VIOLATION = "23P01"  # Postgres SQLSTATE for exclusion_violation
 DEADLOCK_DETECTED = "40P01"
 # a student request needs at least this many people (the lab is shared)
 MIN_STUDENT_PARTICIPANTS = 2
+
+# cancelling an APPROVED booking less than this before its start is "late":
+# it needs the user's confirmation and blocks new bookings for a week
+LATE_CANCELLATION_WINDOW = timedelta(hours=24)
+PENALTY_DAYS = 7
+PENALTY_REASON = "Anulare cu mai puțin de 24 de ore înainte"
+_CANCELLABLE = (ReservationStatus.PENDING, ReservationStatus.APPROVED)
 
 
 def _unprocessable(detail: str) -> HTTPException:
@@ -189,6 +198,71 @@ class ReservationsService:
         reservation.rejection_reason = (reason or "").strip()
         self._mark_reviewed(reservation, user)
         return await self._save(reservation)
+
+    async def cancel(
+        self, user: User, reservation_id: uuid.UUID, accept_penalty: bool
+    ) -> CancelResponse:
+        """The owner cancels a reservation or a request. A PENDING request is
+        cancelled at once; an APPROVED booking less than 24 h before its start
+        needs `accept_penalty`, and then a one-week penalty is created."""
+        # row lock: a cancel and an approval of the same row are serialized
+        reservation = await self.session.get(
+            Reservation, reservation_id, with_for_update=True
+        )
+        if reservation is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Reservation not found"
+            )
+        if reservation.user_id != user.id:
+            await self.session.rollback()  # release the lock
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only the owner can cancel this reservation",
+            )
+        if reservation.status not in _CANCELLABLE:
+            await self.session.rollback()
+            raise _conflict("RESERVATION_NOT_CANCELLABLE")
+        now = datetime.now(UTC)
+        if reservation.start_at <= now:
+            await self.session.rollback()
+            raise _conflict("RESERVATION_ALREADY_STARTED")
+
+        penalty = None
+        late = reservation.start_at - now < LATE_CANCELLATION_WINDOW
+        if reservation.status == ReservationStatus.APPROVED and late:
+            today = now.astimezone(ZoneInfo(settings.TIMEZONE)).date()
+            until = today + timedelta(days=PENALTY_DAYS)
+            if not accept_penalty:
+                await self.session.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "LATE_CANCELLATION",
+                        "message": "Rezervarea începe în mai puțin de 24 de ore. "
+                        "Dacă o anulezi, nu vei mai putea face rezervări noi "
+                        f"timp de o săptămână, până pe {until:%d.%m.%Y}.",
+                        "penalty_until": until.isoformat(),
+                    },
+                )
+            penalty = Penalty(
+                user_id=user.id,
+                reservation_id=reservation.id,
+                reason=PENALTY_REASON,
+                valid_from=today,
+                valid_until=until,
+            )
+            self.session.add(penalty)
+
+        reservation.status = ReservationStatus.CANCELLED
+        reservation.cancelled_at = now
+        await self.session.commit()
+        await self.session.refresh(reservation)
+        if penalty is not None:
+            await self.session.refresh(penalty)
+        return CancelResponse(
+            reservation=ReservationResponse.model_validate(reservation),
+            penalty=PenaltyResponse.model_validate(penalty) if penalty else None,
+        )
 
     async def _get_pending_for_review(self, reservation_id: uuid.UUID) -> Reservation:
         # row lock: two professors reviewing the same request are serialized,
