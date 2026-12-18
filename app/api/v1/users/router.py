@@ -6,7 +6,12 @@ from fastapi import APIRouter, Query, status
 from app.api.v1.auth.dependencies import CurrentUserDep
 from app.utils.pagination import Page, PaginationDep
 
-from .schemas import UserResponse
+from .schemas import (
+    NotificationPreferenceItem,
+    NotificationPreferencesUpdate,
+    UserResponse,
+    UserUpdate,
+)
 from .service import UsersServiceDep
 
 users_router = APIRouter(prefix="/users", tags=["Users"])
@@ -28,6 +33,42 @@ async def list_users(
 @users_router.get("/me", status_code=status.HTTP_200_OK, response_model=UserResponse)
 async def get_me(current_user: CurrentUserDep):
     return UserResponse.model_validate(current_user.user)
+
+
+@users_router.patch("/me", status_code=status.HTTP_200_OK, response_model=UserResponse)
+async def update_me(
+    payload: UserUpdate,
+    current_user: CurrentUserDep,
+    users_service: UsersServiceDep,
+):
+    """Change your display name (the only editable field)."""
+    return await users_service.update_me(current_user.user, payload)
+
+
+@users_router.get(
+    "/me/notification-preferences",
+    status_code=status.HTTP_200_OK,
+    response_model=list[NotificationPreferenceItem],
+)
+async def get_my_notification_preferences(
+    current_user: CurrentUserDep, users_service: UsersServiceDep
+):
+    """Every notification type and whether its in-app notifications are on."""
+    return await users_service.get_notification_preferences(current_user.user)
+
+
+@users_router.put(
+    "/me/notification-preferences",
+    status_code=status.HTTP_200_OK,
+    response_model=list[NotificationPreferenceItem],
+)
+async def set_my_notification_preferences(
+    payload: NotificationPreferencesUpdate,
+    current_user: CurrentUserDep,
+    users_service: UsersServiceDep,
+):
+    """Replace your preferences; a type left out goes back to on."""
+    return await users_service.set_notification_preferences(current_user.user, payload)
 
 
 @users_router.get(
