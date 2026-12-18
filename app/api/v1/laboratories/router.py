@@ -39,10 +39,27 @@ async def list_laboratories(
     service: LaboratoriesServiceDep,
     pagination: PaginationDep,
     search: Annotated[
-        str | None, Query(description="Case-insensitive match on code or name")
+        str | None,
+        Query(
+            description="Match on code, name or building; tolerant to typos and "
+            "missing diacritics on code and name"
+        ),
+    ] = None,
+    min_capacity: Annotated[
+        int | None, Query(ge=1, le=32767, description="At least this many seats")
+    ] = None,
+    equipment_id: Annotated[
+        list[uuid.UUID] | None,
+        Query(
+            max_length=50,
+            description="Repeat for several (?equipment_id=a&equipment_id=b); "
+            "the laboratory must have all of them",
+        ),
     ] = None,
 ):
-    return await service.list_laboratories(pagination, search)
+    return await service.list_laboratories(
+        pagination, search, min_capacity, equipment_id
+    )
 
 
 @laboratories_router.get(

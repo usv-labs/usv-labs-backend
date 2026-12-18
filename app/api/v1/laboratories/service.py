@@ -56,7 +56,11 @@ class LaboratoriesService:
         self.session = session
 
     async def list_laboratories(
-        self, params: PaginationParams, search: str | None
+        self,
+        params: PaginationParams,
+        search: str | None,
+        min_capacity: int | None = None,
+        equipment_ids: list[uuid.UUID] | None = None,
     ) -> Page[LaboratoryResponse]:
         statement = (
             select(Laboratory)
@@ -69,6 +73,9 @@ class LaboratoriesService:
             matches = or_(
                 Laboratory.code.ilike(pattern, escape="\\"),
                 Laboratory.name.ilike(pattern, escape="\\"),
+                # the building only matches literally: "Corp C" and "Corp D" are
+                # too similar for a fuzzy match to tell them apart
+                Laboratory.building.ilike(pattern, escape="\\"),
             )
             # at 1-2 letters similarity is noise, so short searches stay ILIKE-only
             if len(search.strip()) >= FUZZY_MIN_LENGTH:
@@ -78,6 +85,20 @@ class LaboratoriesService:
                     score.desc(), Laboratory.code
                 )
             statement = statement.where(matches)
+
+        if min_capacity is not None:
+            statement = statement.where(Laboratory.capacity >= min_capacity)
+
+        if equipment_ids:
+            wanted = set(equipment_ids)
+            # labs that have every requested equipment
+            having_all = (
+                select(LaboratoryEquipment.laboratory_id)
+                .where(LaboratoryEquipment.equipment_id.in_(wanted))
+                .group_by(LaboratoryEquipment.laboratory_id)
+                .having(func.count(LaboratoryEquipment.equipment_id) == len(wanted))
+            )
+            statement = statement.where(Laboratory.id.in_(having_all))
 
         laboratories, total = await paginate(self.session, statement, params)
         return Page.create(
