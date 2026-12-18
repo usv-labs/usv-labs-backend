@@ -1,6 +1,7 @@
 from .auth.router import auth_router
 from .health.router import health_router
 from .laboratories.router import laboratories_router
+from .notifications.router import notifications_router
 from .reservations.router import reservations_router
 from .users.router import users_router
 
@@ -10,6 +11,7 @@ routers = (
     users_router,
     laboratories_router,
     reservations_router,
+    notifications_router,
 )
 
 
