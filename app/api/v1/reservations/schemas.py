@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated, Self
 from uuid import UUID
@@ -57,6 +57,7 @@ class ReservationResponse(BaseModel):
     reviewed_by: UUID | None
     reviewed_at: datetime | None
     rejection_reason: str | None
+    cancelled_at: datetime | None
     created_at: datetime
 
 
@@ -97,3 +98,29 @@ class ReservationReviewItem(ReservationResponse):
 
 class RejectRequest(BaseModel):
     reason: Annotated[str | None, Field(max_length=1000)] = None
+
+
+class CancelRequest(BaseModel):
+    """Body of `POST /reservations/{id}/cancel`; optional."""
+
+    accept_penalty: bool = Field(
+        default=False,
+        description="Confirm a late cancellation (less than 24 h before the "
+        "start): the reservation is cancelled and a one-week penalty is created",
+    )
+
+
+class PenaltyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    reason: str
+    valid_from: date
+    valid_until: date
+
+
+class CancelResponse(BaseModel):
+    reservation: ReservationResponse
+    penalty: PenaltyResponse | None = Field(
+        description="The penalty created by a late cancellation; null otherwise"
+    )
