@@ -5,13 +5,20 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, status
 from sqlalchemy import or_, select, update
 
+from app.core.enums import NotificationType
 from app.database.db import SessionDep
+from app.database.models.notification import NotificationPreference
 from app.database.models.session import UserSession
 from app.database.models.user import User
 from app.utils.pagination import Page, PaginationParams, paginate
 from app.utils.sql import escape_like
 
-from .schemas import UserResponse
+from .schemas import (
+    NotificationPreferenceItem,
+    NotificationPreferencesUpdate,
+    UserResponse,
+    UserUpdate,
+)
 
 
 class UsersService:
@@ -45,6 +52,53 @@ class UsersService:
                 status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
             )
         return UserResponse.model_validate(user)
+
+    async def update_me(self, user: User, payload: UserUpdate) -> UserResponse:
+        user.display_name = payload.display_name
+        await self.session.commit()
+        await self.session.refresh(user)
+        return UserResponse.model_validate(user)
+
+    async def get_notification_preferences(
+        self, user: User
+    ) -> list[NotificationPreferenceItem]:
+        """Every notification type, on unless the user turned it off."""
+        rows = await self.session.scalars(
+            select(NotificationPreference).where(
+                NotificationPreference.user_id == user.id
+            )
+        )
+        stored = {row.type: row.in_app for row in rows}
+        return [
+            NotificationPreferenceItem(type=type_, enabled=stored.get(type_, True))
+            for type_ in NotificationType
+        ]
+
+    async def set_notification_preferences(
+        self, user: User, payload: NotificationPreferencesUpdate
+    ) -> list[NotificationPreferenceItem]:
+        wanted = {item.type: item.enabled for item in payload.preferences}
+        rows = await self.session.scalars(
+            select(NotificationPreference).where(
+                NotificationPreference.user_id == user.id
+            )
+        )
+        existing = {row.type: row for row in rows}
+        for type_ in NotificationType:
+            enabled = wanted.get(type_, True)  # left out → back to the default
+            row = existing.get(type_)
+            if row is None:
+                # only "off" needs a row: no row means on
+                if not enabled:
+                    self.session.add(
+                        NotificationPreference(
+                            user_id=user.id, type=type_, in_app=False
+                        )
+                    )
+            else:
+                row.in_app = enabled
+        await self.session.commit()
+        return await self.get_notification_preferences(user)
 
     async def deactivate_self(self, user: User) -> None:
         user.is_active = False
