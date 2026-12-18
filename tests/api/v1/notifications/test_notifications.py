@@ -202,6 +202,79 @@ async def test_cancelled_unreviewed_reservation_notifies_nobody(
         assert await notify_reservation_cancelled(session, row) is None
 
 
+async def test_cancelling_an_approved_request_notifies_the_professor(
+    client, professor, student, request_for, session_maker
+):
+    reservation = await request_for()
+    await client.post(f"{RESERVATIONS}/{reservation.id}/approve", headers=professor[1])
+
+    response = await client.post(
+        f"{RESERVATIONS}/{reservation.id}/cancel", headers=student[1]
+    )
+
+    assert response.status_code == 200
+    [notification] = await notifications_of(session_maker, professor[0])
+    assert notification.type == NotificationType.RESERVATION_CANCELLED
+    assert notification.reservation_id == reservation.id
+    assert notification.message == (
+        "Rezervarea aprobată de tine pentru "
+        f"C201, {DAY:%d.%m.%Y}, 10:00–11:30 a fost anulată."
+    )
+    # the student only has the approval, not a notice of their own cancel
+    types = [n.type for n in await notifications_of(session_maker, student[0])]
+    assert types == [NotificationType.REQUEST_APPROVED]
+
+
+async def test_withdrawing_a_pending_request_notifies_nobody(
+    client, professor, student, request_for, session_maker
+):
+    reservation = await request_for()
+
+    response = await client.post(
+        f"{RESERVATIONS}/{reservation.id}/cancel", headers=student[1]
+    )
+
+    assert response.status_code == 200
+    assert await notifications_of(session_maker, professor[0]) == []
+    assert await notifications_of(session_maker, student[0]) == []
+
+
+async def test_refused_late_cancellation_leaves_no_notification(
+    client, professor, student, lab, make_reservation, session_maker
+):
+    # approved by the professor, starting in a few hours: needs accept_penalty
+    now = datetime.now(TZ).replace(second=0, microsecond=0)
+    start = now + timedelta(hours=3, minutes=30 - now.minute % 30)
+    reservation = await make_reservation(
+        lab,
+        student[0],
+        start,
+        start + timedelta(hours=1),
+        ReservationStatus.APPROVED,
+        reviewed_by=professor[0].id,
+        reviewed_at=now,
+    )
+
+    response = await client.post(
+        f"{RESERVATIONS}/{reservation.id}/cancel", headers=student[1]
+    )
+
+    assert response.status_code == 409  # LATE_CANCELLATION, nothing changed
+    assert await notifications_of(session_maker, professor[0]) == []
+
+
+async def test_cancel_notification_respects_the_professors_preference(
+    client, professor, student, request_for, session_maker
+):
+    await turn_off(session_maker, professor[0], NotificationType.RESERVATION_CANCELLED)
+    reservation = await request_for()
+    await client.post(f"{RESERVATIONS}/{reservation.id}/approve", headers=professor[1])
+
+    await client.post(f"{RESERVATIONS}/{reservation.id}/cancel", headers=student[1])
+
+    assert await notifications_of(session_maker, professor[0]) == []
+
+
 # --- GET /notifications ------------------------------------------------------
 
 

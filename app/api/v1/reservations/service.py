@@ -10,6 +10,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from app.api.v1.notifications.notifier import (
     notify_request_approved,
     notify_request_rejected,
+    notify_reservation_cancelled,
 )
 from app.core.enums import ReservationStatus, UserRole
 from app.core.settings import settings
@@ -262,6 +263,8 @@ class ReservationsService:
 
         reservation.status = ReservationStatus.CANCELLED
         reservation.cancelled_at = now
+        # the professor who approved it learns that the slot is free again
+        await notify_reservation_cancelled(self.session, reservation)
         await self.session.commit()
         await self.session.refresh(reservation)
         if penalty is not None:
